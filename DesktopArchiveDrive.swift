@@ -8,7 +8,7 @@ private let statusURL = support.appendingPathComponent("status.json")
 private let helperURL = support.appendingPathComponent("archive.py")
 private let logURL = support.appendingPathComponent("archive.log")
 private let agentURL = home.appendingPathComponent("Library/LaunchAgents/com.jonathon.desktop-archive-drive.plist")
-private let label = "com.jonathon.desktop-archive-drive"
+private let agentLabel = "com.jonathon.desktop-archive-drive"
 
 private struct Settings: Codable {
     var enabled = false
@@ -27,7 +27,7 @@ private func loadJSON<T: Decodable>(_ type: T.Type, from url: URL) -> T? {
     return try? JSONDecoder().decode(type, from: data)
 }
 
-private func shell(_ arguments: [String]) throws {
+private func launchctl(_ arguments: [String]) throws {
     let process = Process()
     process.executableURL = URL(fileURLWithPath: "/bin/launchctl")
     process.arguments = arguments
@@ -39,51 +39,192 @@ private func shell(_ arguments: [String]) throws {
     }
 }
 
-final class ArchiveApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
+private final class FlippedView: NSView {
+    override var isFlipped: Bool { true }
+}
+
+final class ArchiveApp: NSObject, NSApplicationDelegate {
     private var statusItem: NSStatusItem!
-    private let menu = NSMenu()
+    private let popover = NSPopover()
     private var manualProcess: Process?
+    private var timer: Timer?
+    private var statusTitle: NSTextField!
+    private var statusDetail: NSTextField!
+    private var activity: NSTextField!
+    private var scheduleDetail: NSTextField!
+    private var daysField: NSTextField!
+    private var enabledButton: NSButton!
+    private var archiveButton: NSButton!
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
-        statusItem.button?.image = NSImage(systemSymbolName: "archivebox", accessibilityDescription: "Desktop Archive")
+        statusItem.button?.image = NSImage(systemSymbolName: "archivebox.fill", accessibilityDescription: "Desktop Archive")
         statusItem.button?.title = statusItem.button?.image == nil ? "Archive" : ""
-        menu.delegate = self
-        statusItem.menu = menu
-        populateMenu()
+        statusItem.button?.toolTip = "Desktop Archive Drive"
+        statusItem.button?.target = self
+        statusItem.button?.action = #selector(togglePopover)
+        buildPopover()
+        timer = Timer.scheduledTimer(timeInterval: 5, target: self,
+                                     selector: #selector(refreshUI), userInfo: nil, repeats: true)
     }
 
-    func menuWillOpen(_ menu: NSMenu) { populateMenu() }
-
-    private func item(_ title: String, action: Selector? = nil) -> NSMenuItem {
-        let entry = NSMenuItem(title: title, action: action, keyEquivalent: "")
-        entry.target = self
-        return entry
+    private func label(_ value: String, frame: NSRect, size: CGFloat = 13,
+                       weight: NSFont.Weight = .regular, color: NSColor = .labelColor) -> NSTextField {
+        let field = NSTextField(labelWithString: value)
+        field.frame = frame
+        field.font = NSFont.systemFont(ofSize: size, weight: weight)
+        field.textColor = color
+        field.lineBreakMode = .byTruncatingTail
+        field.toolTip = value
+        return field
     }
 
-    private func populateMenu() {
-        menu.removeAllItems()
+    private func button(_ title: String, frame: NSRect, action: Selector) -> NSButton {
+        let control = NSButton(title: title, target: self, action: action)
+        control.frame = frame
+        control.bezelStyle = .rounded
+        control.font = NSFont.systemFont(ofSize: 13, weight: .medium)
+        return control
+    }
+
+    private func buildPopover() {
+        let root = FlippedView(frame: NSRect(x: 0, y: 0, width: 410, height: 500))
+        root.wantsLayer = true
+        root.layer?.backgroundColor = NSColor.windowBackgroundColor.cgColor
+
+        let icon = NSImageView(frame: NSRect(x: 20, y: 21, width: 30, height: 30))
+        icon.image = NSImage(systemSymbolName: "archivebox.fill", accessibilityDescription: nil)
+        icon.contentTintColor = .systemBlue
+        root.addSubview(icon)
+        root.addSubview(label("Desktop Archive", frame: NSRect(x: 62, y: 16, width: 300, height: 27),
+                              size: 20, weight: .semibold))
+        root.addSubview(label("Google Drive · stardotbmp", frame: NSRect(x: 62, y: 44, width: 300, height: 20),
+                              color: .secondaryLabelColor))
+
+        let card = FlippedView(frame: NSRect(x: 20, y: 83, width: 370, height: 124))
+        card.wantsLayer = true
+        card.layer?.backgroundColor = NSColor.controlBackgroundColor.cgColor
+        card.layer?.cornerRadius = 12
+        card.addSubview(label("ARCHIVE STATUS", frame: NSRect(x: 16, y: 13, width: 334, height: 18),
+                              size: 11, weight: .semibold, color: .secondaryLabelColor))
+        statusTitle = label("Ready", frame: NSRect(x: 16, y: 37, width: 340, height: 27),
+                            size: 19, weight: .semibold)
+        statusDetail = label("No archive run yet", frame: NSRect(x: 16, y: 70, width: 340, height: 19),
+                             color: .secondaryLabelColor)
+        activity = label("", frame: NSRect(x: 16, y: 95, width: 340, height: 18),
+                         size: 12, color: .secondaryLabelColor)
+        card.addSubview(statusTitle)
+        card.addSubview(statusDetail)
+        card.addSubview(activity)
+        root.addSubview(card)
+
+        archiveButton = button("Archive now", frame: NSRect(x: 20, y: 223, width: 370, height: 42),
+                               action: #selector(runNow))
+        archiveButton.bezelColor = .systemBlue
+        archiveButton.contentTintColor = .white
+        root.addSubview(archiveButton)
+
+        root.addSubview(label("SCHEDULE", frame: NSRect(x: 20, y: 287, width: 100, height: 18),
+                              size: 11, weight: .semibold, color: .secondaryLabelColor))
+        scheduleDetail = label("Automatic archiving is off", frame: NSRect(x: 128, y: 286, width: 255, height: 19),
+                               size: 12, color: .secondaryLabelColor)
+        scheduleDetail.alignment = .right
+        root.addSubview(scheduleDetail)
+        root.addSubview(label("Run every", frame: NSRect(x: 20, y: 323, width: 115, height: 21), size: 14))
+        daysField = NSTextField(frame: NSRect(x: 139, y: 317, width: 64, height: 29))
+        daysField.alignment = .center
+        daysField.font = NSFont.systemFont(ofSize: 14)
+        root.addSubview(daysField)
+        root.addSubview(label("days", frame: NSRect(x: 213, y: 323, width: 55, height: 21), size: 14))
+        enabledButton = NSButton(checkboxWithTitle: "Enable automatic archiving", target: nil, action: nil)
+        enabledButton.frame = NSRect(x: 17, y: 359, width: 260, height: 25)
+        root.addSubview(enabledButton)
+        root.addSubview(button("Save schedule", frame: NSRect(x: 260, y: 394, width: 130, height: 32),
+                               action: #selector(saveSchedule)))
+
+        let separator = NSView(frame: NSRect(x: 20, y: 443, width: 370, height: 1))
+        separator.wantsLayer = true
+        separator.layer?.backgroundColor = NSColor.separatorColor.cgColor
+        root.addSubview(separator)
+        root.addSubview(button("View activity log", frame: NSRect(x: 20, y: 455, width: 145, height: 29),
+                               action: #selector(viewLog)))
+        root.addSubview(button("Quit", frame: NSRect(x: 320, y: 455, width: 70, height: 29),
+                               action: #selector(quit)))
+
+        let controller = NSViewController()
+        controller.view = root
+        popover.contentViewController = controller
+        popover.contentSize = root.frame.size
+        popover.behavior = .transient
+        refreshSettingsControls()
+        refreshUI()
+    }
+
+    @objc private func togglePopover() {
+        if popover.isShown { popover.performClose(nil); return }
+        refreshSettingsControls()
+        refreshUI()
+        if let anchor = statusItem.button {
+            popover.show(relativeTo: anchor.bounds, of: anchor, preferredEdge: .minY)
+        }
+    }
+
+    private func latestActivity() -> String? {
+        guard let handle = try? FileHandle(forReadingFrom: logURL) else { return nil }
+        defer { try? handle.close() }
+        let length = (try? handle.seekToEnd()) ?? 0
+        try? handle.seek(toOffset: length > 16384 ? length - 16384 : 0)
+        let data = handle.readDataToEndOfFile()
+        guard let tail = String(data: data, encoding: .utf8) else { return nil }
+        return tail.split(whereSeparator: { $0 == "\n" || $0 == "\r" })
+            .reversed().map(String.init).first(where: { $0.contains("Transferred:") })?
+            .trimmingCharacters(in: .whitespaces)
+    }
+
+    private func refreshSettingsControls() {
+        let settings = loadJSON(Settings.self, from: settingsURL) ?? Settings()
+        daysField.stringValue = String(settings.period_days)
+        enabledButton.state = settings.enabled ? .on : .off
+    }
+
+    private func nextRun(_ verified: String, period: Int) -> String? {
+        let parser = ISO8601DateFormatter()
+        parser.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        guard let date = parser.date(from: verified) else { return nil }
+        let next = date.addingTimeInterval(TimeInterval(period * 86400))
+        if next <= Date() { return "Due now" }
+        let display = DateFormatter()
+        display.dateStyle = .medium
+        display.timeStyle = .short
+        return "Next \(display.string(from: next))"
+    }
+
+    @objc private func refreshUI() {
+        guard statusTitle != nil else { return }
         let settings = loadJSON(Settings.self, from: settingsURL) ?? Settings()
         let status = loadJSON(Status.self, from: statusURL)
-        let schedule = settings.enabled ? "Every \(settings.period_days) day\(settings.period_days == 1 ? "" : "s")" : "Off"
-        menu.addItem(item("Desktop Archive · \(schedule)"))
-        menu.items.last?.isEnabled = false
-        let result = String((status?.last_result ?? "Never run").prefix(80))
-        menu.addItem(item("Last result: \(result)"))
-        menu.items.last?.isEnabled = false
-        if let verified = status?.last_success {
-            menu.addItem(item("Last verified: \(String(verified.prefix(16)).replacingOccurrences(of: "T", with: " ")) UTC"))
-            menu.items.last?.isEnabled = false
+        let running = manualProcess != nil || status?.last_result == "Running"
+        statusTitle.stringValue = running ? "Archiving to Drive…" : (status?.last_result?.hasPrefix("Failed") == true ? "Needs attention" : "Ready to archive")
+        statusDetail.stringValue = running ? "Uploading and verifying files" : (status?.last_result ?? "No archive run yet")
+        statusDetail.toolTip = statusDetail.stringValue
+        if running {
+            activity.stringValue = latestActivity() ?? "Preparing the transfer…"
+        } else if let verified = status?.last_success {
+            activity.stringValue = "Last verified: \(String(verified.prefix(16)).replacingOccurrences(of: "T", with: " ")) UTC"
+        } else {
+            activity.stringValue = "Local files are kept until verified on Drive"
         }
-        menu.addItem(.separator())
-        let run = item(manualProcess == nil ? "Run now" : "Running…", action: #selector(runNow))
-        run.isEnabled = manualProcess == nil
-        menu.addItem(run)
-        menu.addItem(item("Schedule…", action: #selector(editSchedule)))
-        menu.addItem(item("View log", action: #selector(viewLog)))
-        menu.addItem(.separator())
-        menu.addItem(item("Quit", action: #selector(quit)))
+        activity.toolTip = activity.stringValue
+        archiveButton.title = manualProcess == nil ? "Archive now" : "Archiving…"
+        archiveButton.isEnabled = manualProcess == nil
+        if settings.enabled {
+            scheduleDetail.stringValue = status?.last_success.flatMap {
+                nextRun($0, period: settings.period_days)
+            } ?? "Due now"
+        } else {
+            scheduleDetail.stringValue = "Automatic archiving is off"
+        }
     }
 
     private func showError(_ message: String) {
@@ -110,7 +251,7 @@ final class ArchiveApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         try FileManager.default.createDirectory(at: agentURL.deletingLastPathComponent(),
                                                 withIntermediateDirectories: true)
         let plist: [String: Any] = [
-            "Label": label,
+            "Label": agentLabel,
             "ProgramArguments": ["/usr/bin/python3", helperURL.path, "auto", "--execute", "--clear-local"],
             "EnvironmentVariables": ["PATH": "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin"],
             "StartInterval": 3600,
@@ -120,41 +261,23 @@ final class ArchiveApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         ]
         let data = try PropertyListSerialization.data(fromPropertyList: plist, format: .xml, options: 0)
         try data.write(to: agentURL, options: .atomic)
-        try shell(["bootstrap", "gui/\(getuid())", agentURL.path])
+        try launchctl(["bootstrap", "gui/\(getuid())", agentURL.path])
     }
 
     private func disableSchedule() {
         if FileManager.default.fileExists(atPath: agentURL.path) {
-            try? shell(["bootout", "gui/\(getuid())", agentURL.path])
+            try? launchctl(["bootout", "gui/\(getuid())", agentURL.path])
             try? FileManager.default.removeItem(at: agentURL)
         }
     }
 
-    @objc private func editSchedule() {
-        let current = loadJSON(Settings.self, from: settingsURL) ?? Settings()
-        let alert = NSAlert()
-        alert.messageText = "Desktop Archive schedule"
-        alert.informativeText = "Archive untagged Desktop items into monthly folders on Google Drive. The Mac must be on and connected."
-        alert.addButton(withTitle: "Save")
-        alert.addButton(withTitle: "Cancel")
-        let view = NSView(frame: NSRect(x: 0, y: 0, width: 330, height: 75))
-        let label = NSTextField(labelWithString: "Run every (days):")
-        label.frame = NSRect(x: 0, y: 48, width: 150, height: 22)
-        let days = NSTextField(frame: NSRect(x: 155, y: 46, width: 65, height: 24))
-        days.stringValue = String(current.period_days)
-        let enabled = NSButton(checkboxWithTitle: "Enable automatic archiving", target: nil, action: nil)
-        enabled.frame = NSRect(x: 0, y: 5, width: 300, height: 25)
-        enabled.state = current.enabled ? .on : .off
-        view.addSubview(label)
-        view.addSubview(days)
-        view.addSubview(enabled)
-        alert.accessoryView = view
-        guard alert.runModal() == .alertFirstButtonReturn else { return }
-        guard let period = Int(days.stringValue), (1...365).contains(period) else {
+    @objc private func saveSchedule() {
+        guard let period = Int(daysField.stringValue), (1...365).contains(period) else {
             showError("Choose a whole number from 1 to 365 days.")
             return
         }
-        let updated = Settings(enabled: enabled.state == .on, period_days: period, remote: "stardotbmp")
+        let updated = Settings(enabled: enabledButton.state == .on, period_days: period,
+                               remote: "stardotbmp")
         do {
             try FileManager.default.createDirectory(at: support, withIntermediateDirectories: true)
             let data = try JSONEncoder().encode(updated)
@@ -164,7 +287,8 @@ final class ArchiveApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         } catch {
             showError(error.localizedDescription)
         }
-        populateMenu()
+        refreshSettingsControls()
+        refreshUI()
     }
 
     @objc private func runNow() {
@@ -185,7 +309,7 @@ final class ArchiveApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 try? log.close()
                 DispatchQueue.main.async {
                     self?.manualProcess = nil
-                    self?.populateMenu()
+                    self?.refreshUI()
                 }
             }
             manualProcess = process
@@ -194,7 +318,7 @@ final class ArchiveApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             manualProcess = nil
             showError(error.localizedDescription)
         }
-        populateMenu()
+        refreshUI()
     }
 
     @objc private func viewLog() {

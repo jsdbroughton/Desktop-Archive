@@ -1,0 +1,180 @@
+#!/usr/bin/env python3
+"""Archive untagged Desktop items to Google Drive with rclone.
+
+The menu bar app installs this file as a per-user LaunchAgent helper.
+Preview is read-only. Executed runs copy, check, then clear verified local files.
+"""
+
+import argparse
+import datetime as dt
+import fcntl
+import json
+import os
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+
+HOME = Path.home()
+DESKTOP = HOME / "Desktop"
+ARCHIVE = HOME / "DesktopArchive"
+SUPPORT = HOME / "Library/Application Support/DesktopArchiveDrive"
+SETTINGS = SUPPORT / "settings.json"
+STATUS = SUPPORT / "status.json"
+LOCK = Path("/tmp") / f"desktop-archive-drive-{os.getuid()}.lock"
+TAG_XATTR = "com.apple.metadata:_kMDItemUserTags"
+
+
+def read_json(path, default):
+    try:
+        return json.loads(path.read_text())
+    except FileNotFoundError:
+        return default
+
+
+def write_json(path, value):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(value, indent=2) + "\n")
+    tmp.replace(path)
+
+
+def now():
+    return dt.datetime.now(dt.timezone.utc)
+
+
+def run(*args):
+    print("+", " ".join(map(str, args)), flush=True)
+    subprocess.run(args, check=True)
+
+
+def tag_status(path):
+    result = subprocess.run(["xattr", "-p", TAG_XATTR, str(path)], capture_output=True)
+    if result.returncode == 0:
+        return "tagged" if result.stdout else "untagged"
+    if b"No such xattr" in result.stderr or b"No such attribute" in result.stderr:
+        return "untagged"
+    return "unknown"  # Leave unreadable items on the Desktop.
+
+
+def desktop_candidates():
+    return [p for p in sorted(DESKTOP.iterdir(), key=lambda p: p.name.lower())
+            if not p.name.startswith(".") and not p.is_symlink()
+            and tag_status(p) == "untagged"]
+
+
+def stage_desktop(execute):
+    destination = ARCHIVE / now().astimezone().strftime("%Y %B")
+    candidates = desktop_candidates()
+    print(f"Desktop: {len(candidates)} eligible items -> {destination}")
+    staged = 0
+    for src in candidates:
+        target = destination / src.name
+        if target.exists() or target.is_symlink():
+            print(f"SKIP name collision: {src.name}")
+            continue
+        print(f"  {src.name}")
+        if execute:
+            destination.mkdir(parents=True, exist_ok=True)
+            src.rename(target)
+            staged += 1
+    return staged
+
+
+def inventory():
+    count = total = 0
+    if not ARCHIVE.exists():
+        return count, total
+    for root, dirs, files in os.walk(ARCHIVE, followlinks=False):
+        for name in files:
+            path = Path(root) / name
+            count += 1
+            if not path.is_symlink():
+                total += path.stat().st_size
+        # rclone --links stores symlinked directories as .rclonelink files.
+        count += sum((Path(root) / name).is_symlink() for name in dirs)
+    return count, total
+
+
+def preflight(remote):
+    if not shutil.which("rclone"):
+        raise RuntimeError("rclone is missing from PATH")
+    run("rclone", "lsd", f"{remote}:", "--max-depth", "1")
+    run("rclone", "about", f"{remote}:")
+
+
+def transfer(remote, execute, clear_local):
+    count, total = inventory()
+    print(f"Local archive: {count} entries, {total / 1024**3:.2f} GiB")
+    if not count:
+        return
+    dest = f"{remote}:DesktopArchive"
+    common = ["--checksum", "--links", "--immutable", "--transfers", "3"]
+    if not execute:
+        print(f"Would copy to {dest}, verify, then "
+              + ("clear verified local files" if clear_local else "retain local files"))
+        return
+    run("rclone", "copy", str(ARCHIVE), dest, *common, "--stats", "30s")
+    run("rclone", "check", str(ARCHIVE), dest,
+        "--one-way", "--links", "--checkers", "4")
+    print("Remote filenames, sizes and hashes match the local archive.")
+    if clear_local:
+        run("rclone", "move", str(ARCHIVE), dest, *common,
+            "--delete-empty-src-dirs", "--stats", "30s")
+        print("Verified local files cleared.")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("mode", choices=("auto", "run", "migrate"))
+    parser.add_argument("--execute", action="store_true")
+    parser.add_argument("--clear-local", action="store_true")
+    args = parser.parse_args()
+    settings = read_json(SETTINGS, {})
+    remote = settings.get("remote", "stardotbmp")
+    period = int(settings.get("period_days", 7))
+    if not 1 <= period <= 365:
+        raise ValueError("period_days must be between 1 and 365")
+    if args.mode == "auto":
+        if not settings.get("enabled", False):
+            print("Schedule disabled")
+            return
+        previous = read_json(STATUS, {}).get("last_success")
+        if previous and now() - dt.datetime.fromisoformat(previous) < dt.timedelta(days=period):
+            print(f"Not due yet (every {period} days)")
+            return
+    with LOCK.open("w") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            print("Another archive run is active; retry next hour")
+            return
+        started = now().isoformat()
+        if args.execute:
+            previous = read_json(STATUS, {})
+            write_json(STATUS, {**previous, "last_started": started,
+                                "last_result": "Running"})
+        try:
+            if args.execute:
+                preflight(remote)
+            if args.mode != "migrate":
+                stage_desktop(args.execute)
+            transfer(remote, args.execute, args.clear_local)
+        except Exception as exc:
+            if args.execute:
+                previous = read_json(STATUS, {})
+                write_json(STATUS, {**previous, "last_result": f"Failed: {exc}"})
+            raise
+        if args.execute:
+            previous = read_json(STATUS, {})
+            write_json(STATUS, {**previous, "last_success": now().isoformat(),
+                                "last_result": "Verified and archived"})
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (OSError, ValueError, RuntimeError, subprocess.CalledProcessError) as exc:
+        print(f"Archive stopped: {exc}", file=sys.stderr)
+        sys.exit(1)

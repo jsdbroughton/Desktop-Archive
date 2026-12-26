@@ -110,7 +110,7 @@ def transfer(remote, execute, clear_local):
     if not count:
         return
     dest = f"{remote}:DesktopArchive"
-    common = ["--checksum", "--links", "--immutable", "--transfers", "3"]
+    common = ["--checksum", "--links", "--immutable", "--transfers", "6"]
     if not execute:
         print(f"Would copy to {dest}, verify, then "
               + ("clear verified local files" if clear_local else "retain local files"))

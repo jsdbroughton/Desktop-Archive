@@ -14,14 +14,16 @@ does not need to run.
    files. Do not enable the schedule while the first upload is still running.
 2. Unzip the release and move `Desktop Archive Drive.app` to Applications.
    Open it. It has no Dock window; click the archive box in the menu bar to
-   open its compact status popover.
+   open its compact status popover. Select **Archive Now** once and allow
+   Desktop access when macOS asks. The schedule uses that app identity.
 3. Enter a whole number of days (1–365), tick **Enable automatic archiving**,
    and choose **Save schedule**. The default is 7 days.
 4. Use **Archive now** to archive immediately. **View activity log** shows
    transfer details. The popover shows the latest activity, last verification
    and next scheduled run.
 
-The app installs a per-user LaunchAgent that wakes hourly and checks whether
+The app installs a per-user LaunchAgent that launches the app's own executable,
+which starts the bundled worker. It wakes hourly and checks whether
 the chosen interval has elapsed since the last successful run. It does not
 need to remain open, but the Mac must be on and connected. A missed interval
 is retried on the next hourly check. Unticking the schedule removes that job.
@@ -48,6 +50,15 @@ The app stores settings, logs and the helper under
 `~/Library/LaunchAgents/com.jonathon.desktop-archive-drive.plist`.
 The existing rclone remote and credentials remain in rclone's own config.
 
+### Upgrading from 0.1
+
+Quit the old menu bar app. Move the 0.2 app to Applications, replacing the old
+copy if present, then open it. Select **Archive Now** to request Desktop access.
+If macOS already denied it, enable Desktop access for Desktop Archive Drive in
+**System Settings → Privacy & Security → Files and Folders**. Save the schedule
+again; this replaces the old job that launched Python directly. The new app
+has a Finder icon.
+
 ## Build from source
 
 Run `sh build.sh` with Xcode command line tools installed. The built app is
@@ -56,12 +67,10 @@ asks, use Finder's **Open** action and review the prompt.
 
 ## Current limits
 
-- The first build was compiled and the worker's failure path tested with a
-  fake rclone. The live menu bar interface and LaunchAgent have not yet been
-  tested end to end on a Mac with its privacy permissions.
-- If macOS blocks the scheduled helper from reading Desktop, grant the
-  appropriate Desktop access in System Settings, then try **Run now** and
-  check **View log**. Do not enable Full Disk Access without diagnosing the
-  specific permission error.
+- The build and icon are validated locally. The revised Desktop permission
+  path and LaunchAgent still need an end-to-end run on this Mac.
+- If macOS blocks Desktop access, use **System Settings → Privacy & Security →
+  Files and Folders** to allow Desktop access for Desktop Archive Drive. Then
+  choose **Archive Now** and inspect **View Log**. Do not grant Full Disk Access.
 - Closing the menu bar app does not disable the scheduled job. Untick **Enable
   automatic archiving** and save the schedule to stop automatic runs.

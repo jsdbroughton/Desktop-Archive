@@ -13,17 +13,22 @@ does not need to run.
    `python3 archive.py migrate --execute --clear-local` to clear verified local
    files. Do not enable the schedule while the first upload is still running.
 2. Unzip the release and move `Desktop Archive Drive.app` to Applications.
-   Open it. It has no Dock window; look for the archive box in the menu bar.
-3. Choose **Schedule…**, enter a whole number of days (1–365), tick **Enable
-   automatic archiving**, and save. The default is 7 days.
-4. Use **Run now** to archive immediately. **View log** shows transfer details.
-   The menu shows the last result and last successful verification time.
+   Open it. It has no Dock window; click the archive box in the menu bar to
+   open its compact status popover.
+3. Enter a whole number of days (1–365), tick **Enable automatic archiving**,
+   and choose **Save schedule**. The default is 7 days.
+4. Use **Archive now** to archive immediately. **View activity log** shows
+   transfer details. The popover shows the latest activity, last verification
+   and next scheduled run.
 
 The app installs a per-user LaunchAgent that wakes hourly and checks whether
 the chosen interval has elapsed since the last successful run. It does not
 need to remain open, but the Mac must be on and connected. A missed interval
 is retried on the next hourly check. Unticking the schedule removes that job.
 Uploads use up to six concurrent file transfers.
+Terminal runs show a live rclone progress display with active filenames, speed
+and completed bytes. Background runs write a compact activity update every
+10 seconds to the log.
 
 ## What moves
 
@@ -58,5 +63,5 @@ asks, use Finder's **Open** action and review the prompt.
   appropriate Desktop access in System Settings, then try **Run now** and
   check **View log**. Do not enable Full Disk Access without diagnosing the
   specific permission error.
-- Closing the menu bar app does not disable the scheduled job. Use **Schedule…**
-  and untick it to stop automatic runs.
+- Closing the menu bar app does not disable the scheduled job. Untick **Enable
+  automatic archiving** and save the schedule to stop automatic runs.

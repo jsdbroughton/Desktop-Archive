@@ -111,17 +111,19 @@ def transfer(remote, execute, clear_local):
         return
     dest = f"{remote}:DesktopArchive"
     common = ["--checksum", "--links", "--immutable", "--transfers", "6"]
+    progress = (["--progress", "--stats", "5s"] if sys.stderr.isatty()
+                else ["--stats", "10s", "--stats-one-line"])
     if not execute:
         print(f"Would copy to {dest}, verify, then "
               + ("clear verified local files" if clear_local else "retain local files"))
         return
-    run("rclone", "copy", str(ARCHIVE), dest, *common, "--stats", "30s")
+    run("rclone", "copy", str(ARCHIVE), dest, *common, *progress)
     run("rclone", "check", str(ARCHIVE), dest,
-        "--one-way", "--links", "--checkers", "4")
+        "--one-way", "--links", "--checkers", "4", *progress)
     print("Remote filenames, sizes and hashes match the local archive.")
     if clear_local:
         run("rclone", "move", str(ARCHIVE), dest, *common,
-            "--delete-empty-src-dirs", "--stats", "30s")
+            "--delete-empty-src-dirs", *progress)
         print("Verified local files cleared.")
 
 

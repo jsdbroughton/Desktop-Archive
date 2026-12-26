@@ -1,0 +1,61 @@
+# Desktop Archive Drive
+
+A small macOS menu bar utility for a Google Drive archive. It invokes rclone's
+Drive API remote named `stardotbmp` directly. Google Drive for desktop
+does not need to run.
+
+## Install and use
+
+1. Configure an rclone Google Drive remote named `stardotbmp`. To migrate an
+   existing `~/DesktopArchive`, run `python3 archive.py migrate --execute`
+   from this source directory. That copies and checks while retaining local
+   files. After inspecting the Drive result, run
+   `python3 archive.py migrate --execute --clear-local` to clear verified local
+   files. Do not enable the schedule while the first upload is still running.
+2. Unzip the release and move `Desktop Archive Drive.app` to Applications.
+   Open it. It has no Dock window; look for the archive box in the menu bar.
+3. Choose **Schedule…**, enter a whole number of days (1–365), tick **Enable
+   automatic archiving**, and save. The default is 7 days.
+4. Use **Run now** to archive immediately. **View log** shows transfer details.
+   The menu shows the last result and last successful verification time.
+
+The app installs a per-user LaunchAgent that wakes hourly and checks whether
+the chosen interval has elapsed since the last successful run. It does not
+need to remain open, but the Mac must be on and connected. A missed interval
+is retried on the next hourly check. Unticking the schedule removes that job.
+
+## What moves
+
+Visible, untagged top-level Desktop items are moved into the local
+`~/DesktopArchive/YYYY Month` folder. Hidden items, Finder-tagged items,
+top-level symlinks and same-name collisions stay on the Desktop. The helper
+copies local archive files to `stardotbmp:DesktopArchive`, checks each file
+against Drive, then removes matching local files. An error leaves the source
+in the local archive. It never deletes remote files.
+
+Finder tags, resource forks and other extended attributes are not preserved
+in Drive. Symlinks within archived folders become `.rclonelink` files and need
+rclone for restoration. Do not use the utility as a full macOS backup.
+
+The app stores settings, logs and the helper under
+`~/Library/Application Support/DesktopArchiveDrive/`. Its LaunchAgent is
+`~/Library/LaunchAgents/com.jonathon.desktop-archive-drive.plist`.
+The existing rclone remote and credentials remain in rclone's own config.
+
+## Build from source
+
+Run `sh build.sh` with Xcode command line tools installed. The built app is
+under `build/`. The app is locally built and not Apple notarized. If macOS
+asks, use Finder's **Open** action and review the prompt.
+
+## Current limits
+
+- The first build was compiled and the worker's failure path tested with a
+  fake rclone. The live menu bar interface and LaunchAgent have not yet been
+  tested end to end on a Mac with its privacy permissions.
+- If macOS blocks the scheduled helper from reading Desktop, grant the
+  appropriate Desktop access in System Settings, then try **Run now** and
+  check **View log**. Do not enable Full Disk Access without diagnosing the
+  specific permission error.
+- Closing the menu bar app does not disable the scheduled job. Use **Schedule…**
+  and untick it to stop automatic runs.

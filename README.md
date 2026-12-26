@@ -23,6 +23,7 @@ The app installs a per-user LaunchAgent that wakes hourly and checks whether
 the chosen interval has elapsed since the last successful run. It does not
 need to remain open, but the Mac must be on and connected. A missed interval
 is retried on the next hourly check. Unticking the schedule removes that job.
+Uploads use up to six concurrent file transfers.
 
 ## What moves
 

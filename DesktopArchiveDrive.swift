@@ -264,13 +264,38 @@ final class ArchiveApp: NSObject, NSApplicationDelegate {
         try FileManager.default.copyItem(at: bundled, to: helperURL)
     }
 
+    private func ensureDesktopAccess() throws {
+        do {
+            _ = try FileManager.default.contentsOfDirectory(
+                at: home.appendingPathComponent("Desktop"),
+                includingPropertiesForKeys: nil)
+        } catch {
+            throw NSError(domain: "Archive", code: 4,
+                          userInfo: [NSLocalizedDescriptionKey:
+                            "Allow Desktop access for Desktop Archive Drive in System Settings → Privacy & Security → Files and Folders, then try again."])
+        }
+    }
+
     private func installSchedule() throws {
         try installHelper()
+        guard let executable = Bundle.main.executableURL else {
+            throw NSError(domain: "Archive", code: 2,
+                          userInfo: [NSLocalizedDescriptionKey: "App executable is missing"])
+        }
+        let appPath = Bundle.main.bundleURL.path
+        guard appPath.hasPrefix("/Applications/") ||
+              appPath.hasPrefix(home.appendingPathComponent("Applications/").path) else {
+            throw NSError(domain: "Archive", code: 3,
+                          userInfo: [NSLocalizedDescriptionKey:
+                            "Move Desktop Archive Drive.app to Applications before enabling its schedule."])
+        }
+        try ensureDesktopAccess()
         try FileManager.default.createDirectory(at: agentURL.deletingLastPathComponent(),
                                                 withIntermediateDirectories: true)
         let plist: [String: Any] = [
             "Label": agentLabel,
-            "ProgramArguments": ["/usr/bin/python3", helperURL.path, "auto", "--execute", "--clear-local"],
+            "AssociatedBundleIdentifiers": Bundle.main.bundleIdentifier ?? agentLabel,
+            "ProgramArguments": [executable.path, "--scheduled"],
             "EnvironmentVariables": ["PATH": "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin"],
             "StartInterval": 3600,
             "RunAtLoad": true,
@@ -303,6 +328,11 @@ final class ArchiveApp: NSObject, NSApplicationDelegate {
             disableSchedule()
             if updated.enabled { try installSchedule() }
         } catch {
+            let disabled = Settings(enabled: false, period_days: period, remote: "stardotbmp")
+            if let data = try? JSONEncoder().encode(disabled) {
+                try? data.write(to: settingsURL, options: .atomic)
+            }
+            disableSchedule()
             showError(error.localizedDescription)
         }
         refreshSettingsControls()
@@ -311,6 +341,7 @@ final class ArchiveApp: NSObject, NSApplicationDelegate {
 
     @objc private func runNow() {
         do {
+            try ensureDesktopAccess()
             try installHelper()
             FileManager.default.createFile(atPath: logURL.path, contents: nil)
             let log = try FileHandle(forWritingTo: logURL)
@@ -350,7 +381,28 @@ final class ArchiveApp: NSObject, NSApplicationDelegate {
     @objc private func quit() { NSApp.terminate(nil) }
 }
 
-let app = NSApplication.shared
-let delegate = ArchiveApp()
-app.delegate = delegate
-app.run()
+if CommandLine.arguments.contains("--scheduled") {
+    guard let worker = Bundle.main.url(forResource: "archive", withExtension: "py") else {
+        fputs("Bundled archive helper is missing\n", stderr)
+        exit(1)
+    }
+    let process = Process()
+    process.executableURL = URL(fileURLWithPath: "/usr/bin/python3")
+    process.arguments = [worker.path, "auto", "--execute", "--clear-local"]
+    var environment = ProcessInfo.processInfo.environment
+    environment["PATH"] = "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin"
+    process.environment = environment
+    do {
+        try process.run()
+        process.waitUntilExit()
+        exit(process.terminationStatus)
+    } catch {
+        fputs("Archive helper could not start: \(error)\n", stderr)
+        exit(1)
+    }
+} else {
+    let app = NSApplication.shared
+    let delegate = ArchiveApp()
+    app.delegate = delegate
+    app.run()
+}

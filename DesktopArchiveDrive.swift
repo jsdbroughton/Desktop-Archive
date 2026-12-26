@@ -39,7 +39,7 @@ private func launchctl(_ arguments: [String]) throws {
     }
 }
 
-private final class FlippedView: NSView {
+private final class FlippedEffectView: NSVisualEffectView {
     override var isFlipped: Bool { true }
 }
 
@@ -48,6 +48,8 @@ final class ArchiveApp: NSObject, NSApplicationDelegate {
     private let popover = NSPopover()
     private var manualProcess: Process?
     private var timer: Timer?
+    private var statusIcon: NSImageView!
+    private var spinner: NSProgressIndicator!
     private var statusTitle: NSTextField!
     private var statusDetail: NSTextField!
     private var activity: NSTextField!
@@ -89,67 +91,74 @@ final class ArchiveApp: NSObject, NSApplicationDelegate {
     }
 
     private func buildPopover() {
-        let root = FlippedView(frame: NSRect(x: 0, y: 0, width: 410, height: 500))
-        root.wantsLayer = true
-        root.layer?.backgroundColor = NSColor.windowBackgroundColor.cgColor
+        let root = FlippedEffectView(frame: NSRect(x: 0, y: 0, width: 360, height: 393))
+        root.material = .popover
+        root.blendingMode = .behindWindow
+        root.state = .active
 
-        let icon = NSImageView(frame: NSRect(x: 20, y: 21, width: 30, height: 30))
-        icon.image = NSImage(systemSymbolName: "archivebox.fill", accessibilityDescription: nil)
-        icon.contentTintColor = .systemBlue
+        let icon = NSImageView(frame: NSRect(x: 20, y: 20, width: 24, height: 24))
+        icon.image = NSImage(systemSymbolName: "archivebox", accessibilityDescription: nil)
+        icon.contentTintColor = .controlAccentColor
         root.addSubview(icon)
-        root.addSubview(label("Desktop Archive", frame: NSRect(x: 62, y: 16, width: 300, height: 27),
-                              size: 20, weight: .semibold))
-        root.addSubview(label("Google Drive · stardotbmp", frame: NSRect(x: 62, y: 44, width: 300, height: 20),
-                              color: .secondaryLabelColor))
+        root.addSubview(label("Desktop Archive", frame: NSRect(x: 54, y: 16, width: 285, height: 24),
+                              size: 16, weight: .semibold))
+        root.addSubview(label("Google Drive · stardotbmp", frame: NSRect(x: 54, y: 42, width: 285, height: 18),
+                              size: 12, color: .secondaryLabelColor))
 
-        let card = FlippedView(frame: NSRect(x: 20, y: 83, width: 370, height: 124))
-        card.wantsLayer = true
-        card.layer?.backgroundColor = NSColor.controlBackgroundColor.cgColor
-        card.layer?.cornerRadius = 12
-        card.addSubview(label("ARCHIVE STATUS", frame: NSRect(x: 16, y: 13, width: 334, height: 18),
-                              size: 11, weight: .semibold, color: .secondaryLabelColor))
-        statusTitle = label("Ready", frame: NSRect(x: 16, y: 37, width: 340, height: 27),
-                            size: 19, weight: .semibold)
-        statusDetail = label("No archive run yet", frame: NSRect(x: 16, y: 70, width: 340, height: 19),
-                             color: .secondaryLabelColor)
-        activity = label("", frame: NSRect(x: 16, y: 95, width: 340, height: 18),
-                         size: 12, color: .secondaryLabelColor)
-        card.addSubview(statusTitle)
-        card.addSubview(statusDetail)
-        card.addSubview(activity)
-        root.addSubview(card)
+        let firstSeparator = NSBox(frame: NSRect(x: 20, y: 70, width: 320, height: 1))
+        firstSeparator.boxType = .separator
+        root.addSubview(firstSeparator)
 
-        archiveButton = button("Archive now", frame: NSRect(x: 20, y: 223, width: 370, height: 42),
+        statusIcon = NSImageView(frame: NSRect(x: 21, y: 89, width: 21, height: 21))
+        root.addSubview(statusIcon)
+        spinner = NSProgressIndicator(frame: NSRect(x: 318, y: 89, width: 18, height: 18))
+        spinner.style = .spinning
+        spinner.controlSize = .small
+        spinner.isDisplayedWhenStopped = false
+        root.addSubview(spinner)
+        statusTitle = label("Ready", frame: NSRect(x: 52, y: 83, width: 260, height: 23),
+                            size: 15, weight: .semibold)
+        statusDetail = label("No archive run yet", frame: NSRect(x: 52, y: 107, width: 280, height: 19),
+                             size: 12, color: .secondaryLabelColor)
+        activity = label("", frame: NSRect(x: 52, y: 130, width: 280, height: 18),
+                         size: 11, color: .secondaryLabelColor)
+        root.addSubview(statusTitle)
+        root.addSubview(statusDetail)
+        root.addSubview(activity)
+
+        let secondSeparator = NSBox(frame: NSRect(x: 20, y: 160, width: 320, height: 1))
+        secondSeparator.boxType = .separator
+        root.addSubview(secondSeparator)
+        archiveButton = button("Archive Now", frame: NSRect(x: 20, y: 176, width: 320, height: 32),
                                action: #selector(runNow))
-        archiveButton.bezelColor = .systemBlue
+        archiveButton.bezelColor = .controlAccentColor
         archiveButton.contentTintColor = .white
         root.addSubview(archiveButton)
 
-        root.addSubview(label("SCHEDULE", frame: NSRect(x: 20, y: 287, width: 100, height: 18),
-                              size: 11, weight: .semibold, color: .secondaryLabelColor))
-        scheduleDetail = label("Automatic archiving is off", frame: NSRect(x: 128, y: 286, width: 255, height: 19),
+        root.addSubview(label("Schedule", frame: NSRect(x: 20, y: 226, width: 110, height: 21),
+                              size: 13, weight: .semibold))
+        scheduleDetail = label("Off", frame: NSRect(x: 138, y: 228, width: 202, height: 19),
                                size: 12, color: .secondaryLabelColor)
         scheduleDetail.alignment = .right
         root.addSubview(scheduleDetail)
-        root.addSubview(label("Run every", frame: NSRect(x: 20, y: 323, width: 115, height: 21), size: 14))
-        daysField = NSTextField(frame: NSRect(x: 139, y: 317, width: 64, height: 29))
-        daysField.alignment = .center
-        daysField.font = NSFont.systemFont(ofSize: 14)
-        root.addSubview(daysField)
-        root.addSubview(label("days", frame: NSRect(x: 213, y: 323, width: 55, height: 21), size: 14))
-        enabledButton = NSButton(checkboxWithTitle: "Enable automatic archiving", target: nil, action: nil)
-        enabledButton.frame = NSRect(x: 17, y: 359, width: 260, height: 25)
+        enabledButton = NSButton(checkboxWithTitle: "Archive automatically", target: nil, action: nil)
+        enabledButton.frame = NSRect(x: 17, y: 254, width: 250, height: 25)
         root.addSubview(enabledButton)
-        root.addSubview(button("Save schedule", frame: NSRect(x: 260, y: 394, width: 130, height: 32),
+        root.addSubview(label("Run every", frame: NSRect(x: 20, y: 293, width: 115, height: 21), size: 13))
+        daysField = NSTextField(frame: NSRect(x: 139, y: 288, width: 52, height: 27))
+        daysField.alignment = .center
+        daysField.font = NSFont.systemFont(ofSize: 13)
+        root.addSubview(daysField)
+        root.addSubview(label("days", frame: NSRect(x: 199, y: 293, width: 45, height: 21), size: 13))
+        root.addSubview(button("Save Schedule", frame: NSRect(x: 229, y: 319, width: 111, height: 29),
                                action: #selector(saveSchedule)))
 
-        let separator = NSView(frame: NSRect(x: 20, y: 443, width: 370, height: 1))
-        separator.wantsLayer = true
-        separator.layer?.backgroundColor = NSColor.separatorColor.cgColor
-        root.addSubview(separator)
-        root.addSubview(button("View activity log", frame: NSRect(x: 20, y: 455, width: 145, height: 29),
+        let thirdSeparator = NSBox(frame: NSRect(x: 20, y: 354, width: 320, height: 1))
+        thirdSeparator.boxType = .separator
+        root.addSubview(thirdSeparator)
+        root.addSubview(button("View Log", frame: NSRect(x: 20, y: 362, width: 100, height: 27),
                                action: #selector(viewLog)))
-        root.addSubview(button("Quit", frame: NSRect(x: 320, y: 455, width: 70, height: 29),
+        root.addSubview(button("Quit", frame: NSRect(x: 280, y: 362, width: 60, height: 27),
                                action: #selector(quit)))
 
         let controller = NSViewController()
@@ -205,6 +214,15 @@ final class ArchiveApp: NSObject, NSApplicationDelegate {
         let settings = loadJSON(Settings.self, from: settingsURL) ?? Settings()
         let status = loadJSON(Status.self, from: statusURL)
         let running = manualProcess != nil || status?.last_result == "Running"
+        let failed = status?.last_result?.hasPrefix("Failed") == true
+        statusIcon.image = NSImage(systemSymbolName: running ? "arrow.up.circle.fill" :
+            (failed ? "exclamationmark.triangle.fill" :
+             (status?.last_success == nil ? "archivebox.circle" : "checkmark.circle.fill")),
+            accessibilityDescription: nil)
+        statusIcon.contentTintColor = running ? .controlAccentColor :
+            (failed ? .systemOrange :
+             (status?.last_success == nil ? .secondaryLabelColor : .systemGreen))
+        if running { spinner.startAnimation(nil) } else { spinner.stopAnimation(nil) }
         statusTitle.stringValue = running ? "Archiving to Drive…" : (status?.last_result?.hasPrefix("Failed") == true ? "Needs attention" : "Ready to archive")
         statusDetail.stringValue = running ? "Uploading and verifying files" : (status?.last_result ?? "No archive run yet")
         statusDetail.toolTip = statusDetail.stringValue

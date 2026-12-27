@@ -21,12 +21,17 @@ does not need to run.
 4. Use **Archive now** to archive immediately. **View activity log** shows
    transfer details. The popover shows the latest activity, last verification
    and next scheduled run.
+5. Tick **Launch at login** if you want the menu bar app to appear when you sign
+   in. macOS may ask you to approve it in **System Settings → General → Login
+   Items & Extensions**. Untick it to stop launching the app at login.
 
 The app installs a per-user LaunchAgent that launches the app's own executable,
 which starts the bundled worker. It wakes hourly and checks whether
 the chosen interval has elapsed since the last successful run. It does not
 need to remain open, but the Mac must be on and connected. A missed interval
 is retried on the next hourly check. Unticking the schedule removes that job.
+The login setting is separate: the schedule still works when the menu bar app
+is closed or Launch at Login is off.
 Uploads use up to six concurrent file transfers.
 Terminal runs show a live rclone progress display with active filenames, speed
 and completed bytes. Background runs write a compact activity update every

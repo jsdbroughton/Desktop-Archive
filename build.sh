@@ -7,7 +7,7 @@ mkdir -p build/module-cache build/tmp
 export CLANG_MODULE_CACHE_PATH="$PWD/build/module-cache"
 export TMPDIR="$PWD/build/tmp"
 xcrun swift generate_icon.swift
-xcrun swiftc -swift-version 5 -O -framework AppKit DesktopArchiveDrive.swift -o "$app/Contents/MacOS/DesktopArchiveDrive"
+xcrun swiftc -swift-version 5 -O -framework AppKit -framework ServiceManagement DesktopArchiveDrive.swift -o "$app/Contents/MacOS/DesktopArchiveDrive"
 cp archive.py "$app/Contents/Resources/archive.py"
 cp build/AppIcon.icns "$app/Contents/Resources/AppIcon.icns"
 cp Info.plist "$app/Contents/Info.plist"

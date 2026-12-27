@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import ServiceManagement
 
 private let home = FileManager.default.homeDirectoryForCurrentUser
 private let support = home.appendingPathComponent("Library/Application Support/DesktopArchiveDrive")
@@ -56,6 +57,7 @@ final class ArchiveApp: NSObject, NSApplicationDelegate {
     private var scheduleDetail: NSTextField!
     private var daysField: NSTextField!
     private var enabledButton: NSButton!
+    private var loginButton: NSButton!
     private var archiveButton: NSButton!
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -91,7 +93,7 @@ final class ArchiveApp: NSObject, NSApplicationDelegate {
     }
 
     private func buildPopover() {
-        let root = FlippedEffectView(frame: NSRect(x: 0, y: 0, width: 360, height: 393))
+        let root = FlippedEffectView(frame: NSRect(x: 0, y: 0, width: 360, height: 427))
         root.material = .popover
         root.blendingMode = .behindWindow
         root.state = .active
@@ -156,9 +158,16 @@ final class ArchiveApp: NSObject, NSApplicationDelegate {
         let thirdSeparator = NSBox(frame: NSRect(x: 20, y: 354, width: 320, height: 1))
         thirdSeparator.boxType = .separator
         root.addSubview(thirdSeparator)
-        root.addSubview(button("View Log", frame: NSRect(x: 20, y: 362, width: 100, height: 27),
+        loginButton = NSButton(checkboxWithTitle: "Launch at login", target: self,
+                               action: #selector(toggleLoginItem))
+        loginButton.frame = NSRect(x: 17, y: 361, width: 250, height: 25)
+        root.addSubview(loginButton)
+        let fourthSeparator = NSBox(frame: NSRect(x: 20, y: 392, width: 320, height: 1))
+        fourthSeparator.boxType = .separator
+        root.addSubview(fourthSeparator)
+        root.addSubview(button("View Log", frame: NSRect(x: 20, y: 396, width: 100, height: 27),
                                action: #selector(viewLog)))
-        root.addSubview(button("Quit", frame: NSRect(x: 280, y: 362, width: 60, height: 27),
+        root.addSubview(button("Quit", frame: NSRect(x: 280, y: 396, width: 60, height: 27),
                                action: #selector(quit)))
 
         let controller = NSViewController()
@@ -195,6 +204,27 @@ final class ArchiveApp: NSObject, NSApplicationDelegate {
         let settings = loadJSON(Settings.self, from: settingsURL) ?? Settings()
         daysField.stringValue = String(settings.period_days)
         enabledButton.state = settings.enabled ? .on : .off
+        let loginStatus = SMAppService.mainApp.status
+        loginButton.state = loginStatus == .enabled || loginStatus == .requiresApproval ? .on : .off
+        loginButton.toolTip = loginStatus == .requiresApproval
+            ? "Approve Desktop Archive Drive in System Settings → General → Login Items & Extensions"
+            : "Show the menu bar app when you log in; the archive schedule is separate"
+    }
+
+    @objc private func toggleLoginItem() {
+        do {
+            if loginButton.state == .on {
+                try SMAppService.mainApp.register()
+            } else {
+                try SMAppService.mainApp.unregister()
+            }
+        } catch {
+            showError("Could not change Launch at Login: \(error.localizedDescription)")
+        }
+        refreshSettingsControls()
+        if SMAppService.mainApp.status == .requiresApproval {
+            showError("Approve Desktop Archive Drive in System Settings → General → Login Items & Extensions.")
+        }
     }
 
     private func nextRun(_ verified: String, period: Int) -> String? {

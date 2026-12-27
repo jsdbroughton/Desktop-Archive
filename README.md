@@ -16,12 +16,13 @@ does not need to run.
    Open it. It has no Dock window; click the archive box in the menu bar to
    open its compact status popover. Select **Archive Now** once and allow
    Desktop access when macOS asks. The schedule uses that app identity.
-3. Enter a whole number of days (1–365), tick **Enable automatic archiving**,
-   and choose **Save schedule**. The default is 7 days.
-4. Use **Archive now** to archive immediately. **View activity log** shows
+3. Use the **Automatic archive** switch to enable the schedule. Enter a whole
+   number of days (1–365) and choose **Save** to change the interval. The
+   default is 7 days.
+4. Use **Archive now** to archive immediately. **View activity…** shows
    transfer details. The popover shows the latest activity, last verification
    and next scheduled run.
-5. Tick **Launch at login** if you want the menu bar app to appear when you sign
+5. Turn on **Launch at login** if you want the menu bar app to appear when you sign
    in. macOS may ask you to approve it in **System Settings → General → Login
    Items & Extensions**. Untick it to stop launching the app at login.
 
@@ -29,7 +30,7 @@ The app installs a per-user LaunchAgent that launches the app's own executable,
 which starts the bundled worker. It wakes hourly and checks whether
 the chosen interval has elapsed since the last successful run. It does not
 need to remain open, but the Mac must be on and connected. A missed interval
-is retried on the next hourly check. Unticking the schedule removes that job.
+is retried on the next hourly check. Turning off Automatic archive removes that job.
 The login setting is separate: the schedule still works when the menu bar app
 is closed or Launch at Login is off.
 Uploads use up to six concurrent file transfers.

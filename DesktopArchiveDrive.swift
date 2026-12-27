@@ -44,7 +44,7 @@ private final class FlippedEffectView: NSVisualEffectView {
     override var isFlipped: Bool { true }
 }
 
-final class ArchiveApp: NSObject, NSApplicationDelegate {
+final class ArchiveApp: NSObject, NSApplicationDelegate, NSTextFieldDelegate {
     private var statusItem: NSStatusItem!
     private let popover = NSPopover()
     private var manualProcess: Process?
@@ -56,8 +56,9 @@ final class ArchiveApp: NSObject, NSApplicationDelegate {
     private var activity: NSTextField!
     private var scheduleDetail: NSTextField!
     private var daysField: NSTextField!
-    private var enabledButton: NSButton!
-    private var loginButton: NSButton!
+    private var enabledSwitch: NSSwitch!
+    private var loginSwitch: NSSwitch!
+    private var saveButton: NSButton!
     private var archiveButton: NSButton!
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -93,82 +94,92 @@ final class ArchiveApp: NSObject, NSApplicationDelegate {
     }
 
     private func buildPopover() {
-        let root = FlippedEffectView(frame: NSRect(x: 0, y: 0, width: 360, height: 427))
-        root.material = .popover
+        let root = FlippedEffectView(frame: NSRect(x: 0, y: 0, width: 332, height: 359))
+        root.material = .menu
         root.blendingMode = .behindWindow
         root.state = .active
 
-        let icon = NSImageView(frame: NSRect(x: 20, y: 20, width: 24, height: 24))
-        icon.image = NSImage(systemSymbolName: "archivebox", accessibilityDescription: nil)
-        icon.contentTintColor = .controlAccentColor
-        root.addSubview(icon)
-        root.addSubview(label("Desktop Archive", frame: NSRect(x: 54, y: 16, width: 285, height: 24),
-                              size: 16, weight: .semibold))
-        root.addSubview(label("Google Drive · stardotbmp", frame: NSRect(x: 54, y: 42, width: 285, height: 18),
-                              size: 12, color: .secondaryLabelColor))
+        func separator(_ y: CGFloat) {
+            let line = NSBox(frame: NSRect(x: 18, y: y, width: 296, height: 1))
+            line.boxType = .separator
+            root.addSubview(line)
+        }
 
-        let firstSeparator = NSBox(frame: NSRect(x: 20, y: 70, width: 320, height: 1))
-        firstSeparator.boxType = .separator
-        root.addSubview(firstSeparator)
+        root.addSubview(label("Desktop Archive", frame: NSRect(x: 18, y: 15, width: 296, height: 23),
+                              size: 15, weight: .semibold))
+        root.addSubview(label("Google Drive · stardotbmp", frame: NSRect(x: 18, y: 40, width: 296, height: 17),
+                              size: 11, color: .secondaryLabelColor))
+        separator(68)
 
-        statusIcon = NSImageView(frame: NSRect(x: 21, y: 89, width: 21, height: 21))
+        statusIcon = NSImageView(frame: NSRect(x: 19, y: 82, width: 22, height: 22))
         root.addSubview(statusIcon)
-        spinner = NSProgressIndicator(frame: NSRect(x: 318, y: 89, width: 18, height: 18))
+        spinner = NSProgressIndicator(frame: NSRect(x: 293, y: 83, width: 17, height: 17))
         spinner.style = .spinning
         spinner.controlSize = .small
         spinner.isDisplayedWhenStopped = false
         root.addSubview(spinner)
-        statusTitle = label("Ready", frame: NSRect(x: 52, y: 83, width: 260, height: 23),
-                            size: 15, weight: .semibold)
-        statusDetail = label("No archive run yet", frame: NSRect(x: 52, y: 107, width: 280, height: 19),
-                             size: 12, color: .secondaryLabelColor)
-        activity = label("", frame: NSRect(x: 52, y: 130, width: 280, height: 18),
+        statusTitle = label("Ready", frame: NSRect(x: 51, y: 79, width: 240, height: 20),
+                            size: 13, weight: .medium)
+        statusDetail = label("No archive run yet", frame: NSRect(x: 51, y: 101, width: 263, height: 17),
+                         size: 11, color: .secondaryLabelColor)
+        activity = label("", frame: NSRect(x: 51, y: 120, width: 263, height: 16),
                          size: 11, color: .secondaryLabelColor)
         root.addSubview(statusTitle)
         root.addSubview(statusDetail)
         root.addSubview(activity)
+        separator(145)
 
-        let secondSeparator = NSBox(frame: NSRect(x: 20, y: 160, width: 320, height: 1))
-        secondSeparator.boxType = .separator
-        root.addSubview(secondSeparator)
-        archiveButton = button("Archive Now", frame: NSRect(x: 20, y: 176, width: 320, height: 32),
+        archiveButton = button("Archive now", frame: NSRect(x: 16, y: 152, width: 298, height: 31),
                                action: #selector(runNow))
-        archiveButton.bezelColor = .controlAccentColor
-        archiveButton.contentTintColor = .white
+        archiveButton.isBordered = false
+        archiveButton.alignment = .left
+        archiveButton.image = NSImage(systemSymbolName: "arrow.up.to.line", accessibilityDescription: nil)
+        archiveButton.imagePosition = .imageLeading
+        archiveButton.contentTintColor = .labelColor
         root.addSubview(archiveButton)
+        separator(190)
 
-        root.addSubview(label("Schedule", frame: NSRect(x: 20, y: 226, width: 110, height: 21),
-                              size: 13, weight: .semibold))
-        scheduleDetail = label("Off", frame: NSRect(x: 138, y: 228, width: 202, height: 19),
-                               size: 12, color: .secondaryLabelColor)
-        scheduleDetail.alignment = .right
+        root.addSubview(label("Automatic archive", frame: NSRect(x: 18, y: 205, width: 242, height: 20),
+                              size: 13, weight: .medium))
+        enabledSwitch = NSSwitch(frame: NSRect(x: 273, y: 201, width: 42, height: 25))
+        enabledSwitch.target = self
+        enabledSwitch.action = #selector(saveSchedule)
+        enabledSwitch.setAccessibilityLabel("Archive automatically")
+        root.addSubview(enabledSwitch)
+        scheduleDetail = label("Off", frame: NSRect(x: 18, y: 228, width: 296, height: 17),
+                               size: 11, color: .secondaryLabelColor)
         root.addSubview(scheduleDetail)
-        enabledButton = NSButton(checkboxWithTitle: "Archive automatically", target: nil, action: nil)
-        enabledButton.frame = NSRect(x: 17, y: 254, width: 250, height: 25)
-        root.addSubview(enabledButton)
-        root.addSubview(label("Run every", frame: NSRect(x: 20, y: 293, width: 115, height: 21), size: 13))
-        daysField = NSTextField(frame: NSRect(x: 139, y: 288, width: 52, height: 27))
+        root.addSubview(label("Every", frame: NSRect(x: 18, y: 257, width: 42, height: 20), size: 12))
+        daysField = NSTextField(frame: NSRect(x: 63, y: 252, width: 40, height: 25))
         daysField.alignment = .center
         daysField.font = NSFont.systemFont(ofSize: 13)
+        daysField.delegate = self
         root.addSubview(daysField)
-        root.addSubview(label("days", frame: NSRect(x: 199, y: 293, width: 45, height: 21), size: 13))
-        root.addSubview(button("Save Schedule", frame: NSRect(x: 229, y: 319, width: 111, height: 29),
-                               action: #selector(saveSchedule)))
+        root.addSubview(label("days", frame: NSRect(x: 111, y: 257, width: 40, height: 20), size: 12))
+        saveButton = button("Save", frame: NSRect(x: 248, y: 250, width: 66, height: 28),
+                            action: #selector(saveSchedule))
+        root.addSubview(saveButton)
+        separator(288)
 
-        let thirdSeparator = NSBox(frame: NSRect(x: 20, y: 354, width: 320, height: 1))
-        thirdSeparator.boxType = .separator
-        root.addSubview(thirdSeparator)
-        loginButton = NSButton(checkboxWithTitle: "Launch at login", target: self,
-                               action: #selector(toggleLoginItem))
-        loginButton.frame = NSRect(x: 17, y: 361, width: 250, height: 25)
-        root.addSubview(loginButton)
-        let fourthSeparator = NSBox(frame: NSRect(x: 20, y: 392, width: 320, height: 1))
-        fourthSeparator.boxType = .separator
-        root.addSubview(fourthSeparator)
-        root.addSubview(button("View Log", frame: NSRect(x: 20, y: 396, width: 100, height: 27),
-                               action: #selector(viewLog)))
-        root.addSubview(button("Quit", frame: NSRect(x: 280, y: 396, width: 60, height: 27),
-                               action: #selector(quit)))
+        root.addSubview(label("Launch at login", frame: NSRect(x: 18, y: 300, width: 242, height: 22),
+                              size: 13, weight: .medium))
+        loginSwitch = NSSwitch(frame: NSRect(x: 273, y: 298, width: 42, height: 25))
+        loginSwitch.target = self
+        loginSwitch.action = #selector(toggleLoginItem)
+        loginSwitch.setAccessibilityLabel("Launch at login")
+        root.addSubview(loginSwitch)
+        separator(332)
+
+        let logButton = button("View activity…", frame: NSRect(x: 16, y: 336, width: 143, height: 22),
+                               action: #selector(viewLog))
+        logButton.isBordered = false
+        logButton.alignment = .left
+        root.addSubview(logButton)
+        let quitButton = button("Quit", frame: NSRect(x: 259, y: 336, width: 55, height: 22),
+                                action: #selector(quit))
+        quitButton.isBordered = false
+        quitButton.alignment = .right
+        root.addSubview(quitButton)
 
         let controller = NSViewController()
         controller.view = root
@@ -203,17 +214,23 @@ final class ArchiveApp: NSObject, NSApplicationDelegate {
     private func refreshSettingsControls() {
         let settings = loadJSON(Settings.self, from: settingsURL) ?? Settings()
         daysField.stringValue = String(settings.period_days)
-        enabledButton.state = settings.enabled ? .on : .off
+        enabledSwitch.state = settings.enabled ? .on : .off
+        saveButton.isEnabled = false
         let loginStatus = SMAppService.mainApp.status
-        loginButton.state = loginStatus == .enabled || loginStatus == .requiresApproval ? .on : .off
-        loginButton.toolTip = loginStatus == .requiresApproval
+        loginSwitch.state = loginStatus == .enabled || loginStatus == .requiresApproval ? .on : .off
+        loginSwitch.toolTip = loginStatus == .requiresApproval
             ? "Approve Desktop Archive Drive in System Settings → General → Login Items & Extensions"
             : "Show the menu bar app when you log in; the archive schedule is separate"
     }
 
+    func controlTextDidChange(_ notification: Notification) {
+        let settings = loadJSON(Settings.self, from: settingsURL) ?? Settings()
+        saveButton.isEnabled = Int(daysField.stringValue) != settings.period_days
+    }
+
     @objc private func toggleLoginItem() {
         do {
-            if loginButton.state == .on {
+            if loginSwitch.state == .on {
                 try SMAppService.mainApp.register()
             } else {
                 try SMAppService.mainApp.unregister()
@@ -228,15 +245,18 @@ final class ArchiveApp: NSObject, NSApplicationDelegate {
     }
 
     private func nextRun(_ verified: String, period: Int) -> String? {
-        let parser = ISO8601DateFormatter()
-        parser.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        guard let date = parser.date(from: verified) else { return nil }
+        guard let date = parseTimestamp(verified) else { return nil }
         let next = date.addingTimeInterval(TimeInterval(period * 86400))
         if next <= Date() { return "Due now" }
         let display = DateFormatter()
-        display.dateStyle = .medium
-        display.timeStyle = .short
+        display.setLocalizedDateFormatFromTemplate("dMMMjm")
         return "Next \(display.string(from: next))"
+    }
+
+    private func parseTimestamp(_ value: String) -> Date? {
+        let parser = ISO8601DateFormatter()
+        parser.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return parser.date(from: value)
     }
 
     @objc private func refreshUI() {
@@ -253,13 +273,18 @@ final class ArchiveApp: NSObject, NSApplicationDelegate {
             (failed ? .systemOrange :
              (status?.last_success == nil ? .secondaryLabelColor : .systemGreen))
         if running { spinner.startAnimation(nil) } else { spinner.stopAnimation(nil) }
-        statusTitle.stringValue = running ? "Archiving to Drive…" : (status?.last_result?.hasPrefix("Failed") == true ? "Needs attention" : "Ready to archive")
+        statusTitle.stringValue = running ? "Archiving to Drive…" :
+            (failed ? "Needs attention" : (status?.last_success == nil ? "Ready to archive" : "Up to date"))
         statusDetail.stringValue = running ? "Uploading and verifying files" : (status?.last_result ?? "No archive run yet")
         statusDetail.toolTip = statusDetail.stringValue
         if running {
             activity.stringValue = latestActivity() ?? "Preparing the transfer…"
-        } else if let verified = status?.last_success {
-            activity.stringValue = "Last verified: \(String(verified.prefix(16)).replacingOccurrences(of: "T", with: " ")) UTC"
+        } else if let verified = status?.last_success, let date = parseTimestamp(verified) {
+            let display = DateFormatter()
+            display.dateStyle = .medium
+            display.timeStyle = .short
+            display.doesRelativeDateFormatting = true
+            activity.stringValue = "Last verified \(display.string(from: date))"
         } else {
             activity.stringValue = "Local files are kept until verified on Drive"
         }
@@ -273,6 +298,7 @@ final class ArchiveApp: NSObject, NSApplicationDelegate {
         } else {
             scheduleDetail.stringValue = "Automatic archiving is off"
         }
+        scheduleDetail.toolTip = scheduleDetail.stringValue
     }
 
     private func showError(_ message: String) {
@@ -349,7 +375,7 @@ final class ArchiveApp: NSObject, NSApplicationDelegate {
             showError("Choose a whole number from 1 to 365 days.")
             return
         }
-        let updated = Settings(enabled: enabledButton.state == .on, period_days: period,
+        let updated = Settings(enabled: enabledSwitch.state == .on, period_days: period,
                                remote: "stardotbmp")
         do {
             try FileManager.default.createDirectory(at: support, withIntermediateDirectories: true)

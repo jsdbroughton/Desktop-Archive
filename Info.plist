@@ -7,12 +7,14 @@
   <key>CFBundleDisplayName</key><string>Desktop Archive Drive</string>
   <key>CFBundleExecutable</key><string>DesktopArchiveDrive</string>
   <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleVersion</key><string>4</string>
-  <key>CFBundleShortVersionString</key><string>0.4</string>
+  <key>CFBundleVersion</key><string>5</string>
+  <key>CFBundleShortVersionString</key><string>0.5</string>
   <key>CFBundleIconFile</key><string>AppIcon</string>
   <key>LSUIElement</key><true/>
   <key>NSHighResolutionCapable</key><true/>
   <key>NSDesktopFolderUsageDescription</key>
   <string>Move untagged Desktop items into your verified Google Drive archive.</string>
+  <key>NSDownloadsFolderUsageDescription</key>
+  <string>Optionally move older Downloads items into your verified Google Drive archive.</string>
 </dict>
 </plist>

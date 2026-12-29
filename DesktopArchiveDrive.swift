@@ -15,6 +15,27 @@ private struct Settings: Codable {
     var enabled = false
     var period_days = 7
     var remote = "stardotbmp"
+    var archive_downloads = false
+
+    init(enabled: Bool = false, period_days: Int = 7, remote: String = "stardotbmp",
+         archive_downloads: Bool = false) {
+        self.enabled = enabled
+        self.period_days = period_days
+        self.remote = remote
+        self.archive_downloads = archive_downloads
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case enabled, period_days, remote, archive_downloads
+    }
+
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        enabled = try values.decodeIfPresent(Bool.self, forKey: .enabled) ?? false
+        period_days = try values.decodeIfPresent(Int.self, forKey: .period_days) ?? 7
+        remote = try values.decodeIfPresent(String.self, forKey: .remote) ?? "stardotbmp"
+        archive_downloads = try values.decodeIfPresent(Bool.self, forKey: .archive_downloads) ?? false
+    }
 }
 
 private struct Status: Decodable {
@@ -57,6 +78,7 @@ final class ArchiveApp: NSObject, NSApplicationDelegate, NSTextFieldDelegate {
     private var scheduleDetail: NSTextField!
     private var daysField: NSTextField!
     private var enabledSwitch: NSSwitch!
+    private var downloadsSwitch: NSSwitch!
     private var loginSwitch: NSSwitch!
     private var saveButton: NSButton!
     private var archiveButton: NSButton!
@@ -94,7 +116,7 @@ final class ArchiveApp: NSObject, NSApplicationDelegate, NSTextFieldDelegate {
     }
 
     private func buildPopover() {
-        let root = FlippedEffectView(frame: NSRect(x: 0, y: 0, width: 332, height: 359))
+        let root = FlippedEffectView(frame: NSRect(x: 0, y: 0, width: 332, height: 420))
         root.material = .menu
         root.blendingMode = .behindWindow
         root.state = .active
@@ -161,21 +183,32 @@ final class ArchiveApp: NSObject, NSApplicationDelegate, NSTextFieldDelegate {
         root.addSubview(saveButton)
         separator(288)
 
-        root.addSubview(label("Launch at login", frame: NSRect(x: 18, y: 300, width: 242, height: 22),
+        root.addSubview(label("Include Downloads", frame: NSRect(x: 18, y: 300, width: 242, height: 20),
                               size: 13, weight: .medium))
-        loginSwitch = NSSwitch(frame: NSRect(x: 273, y: 298, width: 42, height: 25))
+        root.addSubview(label("Items older than 7 days", frame: NSRect(x: 18, y: 322, width: 242, height: 17),
+                              size: 11, color: .secondaryLabelColor))
+        downloadsSwitch = NSSwitch(frame: NSRect(x: 273, y: 302, width: 42, height: 25))
+        downloadsSwitch.target = self
+        downloadsSwitch.action = #selector(saveSchedule)
+        downloadsSwitch.setAccessibilityLabel("Include Downloads older than 7 days")
+        root.addSubview(downloadsSwitch)
+        separator(347)
+
+        root.addSubview(label("Launch at login", frame: NSRect(x: 18, y: 359, width: 242, height: 22),
+                              size: 13, weight: .medium))
+        loginSwitch = NSSwitch(frame: NSRect(x: 273, y: 357, width: 42, height: 25))
         loginSwitch.target = self
         loginSwitch.action = #selector(toggleLoginItem)
         loginSwitch.setAccessibilityLabel("Launch at login")
         root.addSubview(loginSwitch)
-        separator(332)
+        separator(391)
 
-        let logButton = button("View activity…", frame: NSRect(x: 16, y: 336, width: 143, height: 22),
+        let logButton = button("View activity…", frame: NSRect(x: 16, y: 397, width: 143, height: 22),
                                action: #selector(viewLog))
         logButton.isBordered = false
         logButton.alignment = .left
         root.addSubview(logButton)
-        let quitButton = button("Quit", frame: NSRect(x: 259, y: 336, width: 55, height: 22),
+        let quitButton = button("Quit", frame: NSRect(x: 259, y: 397, width: 55, height: 22),
                                 action: #selector(quit))
         quitButton.isBordered = false
         quitButton.alignment = .right
@@ -215,6 +248,7 @@ final class ArchiveApp: NSObject, NSApplicationDelegate, NSTextFieldDelegate {
         let settings = loadJSON(Settings.self, from: settingsURL) ?? Settings()
         daysField.stringValue = String(settings.period_days)
         enabledSwitch.state = settings.enabled ? .on : .off
+        downloadsSwitch.state = settings.archive_downloads ? .on : .off
         saveButton.isEnabled = false
         let loginStatus = SMAppService.mainApp.status
         loginSwitch.state = loginStatus == .enabled || loginStatus == .requiresApproval ? .on : .off
@@ -332,6 +366,18 @@ final class ArchiveApp: NSObject, NSApplicationDelegate, NSTextFieldDelegate {
         }
     }
 
+    private func ensureDownloadsAccess() throws {
+        do {
+            _ = try FileManager.default.contentsOfDirectory(
+                at: home.appendingPathComponent("Downloads"),
+                includingPropertiesForKeys: nil)
+        } catch {
+            throw NSError(domain: "Archive", code: 5,
+                          userInfo: [NSLocalizedDescriptionKey:
+                            "Allow Downloads access for Desktop Archive Drive in System Settings → Privacy & Security → Files and Folders, then try again."])
+        }
+    }
+
     private func installSchedule() throws {
         try installHelper()
         guard let executable = Bundle.main.executableURL else {
@@ -346,6 +392,9 @@ final class ArchiveApp: NSObject, NSApplicationDelegate, NSTextFieldDelegate {
                             "Move Desktop Archive Drive.app to Applications before enabling its schedule."])
         }
         try ensureDesktopAccess()
+        if (loadJSON(Settings.self, from: settingsURL) ?? Settings()).archive_downloads {
+            try ensureDownloadsAccess()
+        }
         try FileManager.default.createDirectory(at: agentURL.deletingLastPathComponent(),
                                                 withIntermediateDirectories: true)
         let plist: [String: Any] = [
@@ -375,8 +424,18 @@ final class ArchiveApp: NSObject, NSApplicationDelegate, NSTextFieldDelegate {
             showError("Choose a whole number from 1 to 365 days.")
             return
         }
+        let existing = loadJSON(Settings.self, from: settingsURL) ?? Settings()
         let updated = Settings(enabled: enabledSwitch.state == .on, period_days: period,
-                               remote: "stardotbmp")
+                               remote: existing.remote,
+                               archive_downloads: downloadsSwitch.state == .on)
+        if updated.archive_downloads {
+            do { try ensureDownloadsAccess() }
+            catch {
+                showError(error.localizedDescription)
+                refreshSettingsControls()
+                return
+            }
+        }
         do {
             try FileManager.default.createDirectory(at: support, withIntermediateDirectories: true)
             let data = try JSONEncoder().encode(updated)
@@ -384,7 +443,8 @@ final class ArchiveApp: NSObject, NSApplicationDelegate, NSTextFieldDelegate {
             disableSchedule()
             if updated.enabled { try installSchedule() }
         } catch {
-            let disabled = Settings(enabled: false, period_days: period, remote: "stardotbmp")
+            let disabled = Settings(enabled: false, period_days: period, remote: existing.remote,
+                                    archive_downloads: existing.archive_downloads)
             if let data = try? JSONEncoder().encode(disabled) {
                 try? data.write(to: settingsURL, options: .atomic)
             }
@@ -398,6 +458,9 @@ final class ArchiveApp: NSObject, NSApplicationDelegate, NSTextFieldDelegate {
     @objc private func runNow() {
         do {
             try ensureDesktopAccess()
+            if (loadJSON(Settings.self, from: settingsURL) ?? Settings()).archive_downloads {
+                try ensureDownloadsAccess()
+            }
             try installHelper()
             FileManager.default.createFile(atPath: logURL.path, contents: nil)
             let log = try FileHandle(forWritingTo: logURL)

@@ -22,6 +22,9 @@ does not need to run.
 4. Use **Archive now** to archive immediately. **View activity…** shows
    transfer details. The popover shows the latest activity, last verification
    and next scheduled run.
+   **Include Downloads** is optional and off by default. Turn it on to add
+   untagged Downloads items older than seven days to both manual and scheduled
+   runs. macOS may ask for Downloads access when you enable it.
 5. Turn on **Launch at login** if you want the menu bar app to appear when you sign
    in. macOS may ask you to approve it in **System Settings → General → Login
    Items & Extensions**. Untick it to stop launching the app at login.
@@ -43,6 +46,11 @@ and completed bytes. Background runs write a compact activity update every
 Visible, untagged top-level Desktop items are moved into the local
 `~/DesktopArchive/YYYY Month` folder. Hidden items, Finder-tagged items,
 top-level symlinks and same-name collisions stay on the Desktop. The helper
+places eligible Downloads items under `~/DesktopArchive/Downloads/YYYY Month`,
+which appears at `stardotbmp:DesktopArchive/Downloads/YYYY Month`. It skips
+hidden and tagged items, symlinks, partial downloads and any directory with
+a recently modified item. Downloads remain untouched when the option is off.
+The helper
 copies local archive files to `stardotbmp:DesktopArchive`, checks each file
 against Drive, then removes matching local files. An error leaves the source
 in the local archive. It never deletes remote files.

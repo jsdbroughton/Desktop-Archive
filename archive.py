@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Archive untagged Desktop items to Google Drive with rclone.
+"""Archive Desktop and optionally older Downloads items to Google Drive.
 
 The menu bar app installs this file as a per-user LaunchAgent helper.
 Preview is read-only. Executed runs copy, check, then clear verified local files.
@@ -18,12 +18,15 @@ from pathlib import Path
 
 HOME = Path.home()
 DESKTOP = HOME / "Desktop"
+DOWNLOADS = HOME / "Downloads"
 ARCHIVE = HOME / "DesktopArchive"
 SUPPORT = HOME / "Library/Application Support/DesktopArchiveDrive"
 SETTINGS = SUPPORT / "settings.json"
 STATUS = SUPPORT / "status.json"
 LOCK = Path("/tmp") / f"desktop-archive-drive-{os.getuid()}.lock"
 TAG_XATTR = "com.apple.metadata:_kMDItemUserTags"
+DOWNLOAD_MIN_AGE = dt.timedelta(days=7)
+INCOMPLETE_SUFFIXES = (".crdownload", ".download", ".part", ".partial", ".tmp")
 
 
 def read_json(path, default):
@@ -68,6 +71,40 @@ def stage_desktop(execute):
     destination = ARCHIVE / now().astimezone().strftime("%Y %B")
     candidates = desktop_candidates()
     print(f"Desktop: {len(candidates)} eligible items -> {destination}")
+    staged = 0
+    for src in candidates:
+        target = destination / src.name
+        if target.exists() or target.is_symlink():
+            print(f"SKIP name collision: {src.name}")
+            continue
+        print(f"  {src.name}")
+        if execute:
+            destination.mkdir(parents=True, exist_ok=True)
+            src.rename(target)
+            staged += 1
+    return staged
+
+
+def settled_download(path, cutoff):
+    """Require every item in a directory to be old enough to move safely."""
+    if path.is_symlink() or path.name.startswith(".") or path.name.lower().endswith(INCOMPLETE_SUFFIXES):
+        return False
+    try:
+        if dt.datetime.fromtimestamp(path.stat().st_mtime, dt.timezone.utc) > cutoff:
+            return False
+        if path.is_dir():
+            return all(settled_download(child, cutoff) for child in path.iterdir())
+        return path.is_file()
+    except OSError:
+        return False
+
+
+def stage_downloads(execute):
+    cutoff = now() - DOWNLOAD_MIN_AGE
+    destination = ARCHIVE / "Downloads" / now().astimezone().strftime("%Y %B")
+    candidates = [p for p in sorted(DOWNLOADS.iterdir(), key=lambda p: p.name.lower())
+                  if settled_download(p, cutoff) and tag_status(p) == "untagged"]
+    print(f"Downloads: {len(candidates)} eligible items (older than 7 days) -> {destination}")
     staged = 0
     for src in candidates:
         target = destination / src.name
@@ -162,6 +199,8 @@ def main():
                 preflight(remote)
             if args.mode != "migrate":
                 stage_desktop(args.execute)
+                if settings.get("archive_downloads", False):
+                    stage_downloads(args.execute)
             transfer(remote, args.execute, args.clear_local)
         except Exception as exc:
             if args.execute:

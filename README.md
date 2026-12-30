@@ -14,17 +14,19 @@ does not need to run.
    files. Do not enable the schedule while the first upload is still running.
 2. Unzip the release and move `Desktop Archive Drive.app` to Applications.
    Open it. It has no Dock window; click the archive box in the menu bar to
-   open its compact status popover. Select **Archive Now** once and allow
+   open its compact status popover. Select **Archive… → Desktop** once and allow
    Desktop access when macOS asks. The schedule uses that app identity.
-3. Use the **Automatic archive** switch to enable the schedule. Enter a whole
+3. Use the **Archive automatically** switch to enable the schedule. Enter a whole
    number of days (1–365) and choose **Save** to change the interval. The
    default is 7 days.
-4. Use **Archive now** to archive immediately. **View activity…** shows
-   transfer details. The popover shows the latest activity, last verification
-   and next scheduled run.
-   **Include Downloads** is optional and off by default. Turn it on to add
-   untagged Downloads items older than seven days to both manual and scheduled
-   runs. macOS may ask for Downloads access when you enable it.
+4. Use **Archive…** to choose Desktop, Downloads, or both for this run.
+   This choice does not change the schedule. **View activity…** opens the full
+   log. The popover shows the current transfer phase, amount, rate and ETA
+   when available, then the last verification and next scheduled run.
+   **Include Downloads in schedule** is optional and off by default. Turn it on
+   to add untagged Downloads items older than seven days to automatic runs.
+   Manual Downloads runs also apply the seven-day age rule. macOS may ask for
+   Downloads access when you enable the schedule option or choose a manual run.
 5. Turn on **Launch at login** if you want the menu bar app to appear when you sign
    in. macOS may ask you to approve it in **System Settings → General → Login
    Items & Extensions**. Untick it to stop launching the app at login.
@@ -39,7 +41,7 @@ is closed or Launch at Login is off.
 Uploads use up to six concurrent file transfers.
 Terminal runs show a live rclone progress display with active filenames, speed
 and completed bytes. Background runs write a compact activity update every
-10 seconds to the log.
+2 seconds to the log and status popover.
 
 ## What moves
 
@@ -49,7 +51,7 @@ top-level symlinks and same-name collisions stay on the Desktop. The helper
 places eligible Downloads items under `~/DesktopArchive/Downloads/YYYY Month`,
 which appears at `stardotbmp:DesktopArchive/Downloads/YYYY Month`. It skips
 hidden and tagged items, symlinks, partial downloads and any directory with
-a recently modified item. Downloads remain untouched when the option is off.
+a recently modified item. The schedule option does not constrain manual runs.
 Finder's `.DS_Store` and `.localized` metadata are ignored when checking
 whether a folder is old enough; viewing a folder must not postpone its archive.
 The helper
@@ -87,6 +89,6 @@ asks, use Finder's **Open** action and review the prompt.
   path and LaunchAgent still need an end-to-end run on this Mac.
 - If macOS blocks Desktop access, use **System Settings → Privacy & Security →
   Files and Folders** to allow Desktop access for Desktop Archive Drive. Then
-  choose **Archive Now** and inspect **View Log**. Do not grant Full Disk Access.
+  choose **Archive… → Desktop** and inspect **View activity…**. Do not grant Full Disk Access.
 - Closing the menu bar app does not disable the scheduled job. Untick **Enable
   automatic archiving** and save the schedule to stop automatic runs.

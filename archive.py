@@ -152,7 +152,8 @@ def transfer(remote, execute, clear_local):
     dest = f"{remote}:DesktopArchive"
     common = ["--checksum", "--links", "--immutable", "--transfers", "6"]
     progress = (["--progress", "--stats", "5s"] if sys.stderr.isatty()
-                else ["--stats", "10s", "--stats-one-line"])
+                else ["--stats", "2s", "--stats-one-line",
+                      "--stats-log-level", "NOTICE"])
     if not execute:
         print(f"Would copy to {dest}, verify, then "
               + ("clear verified local files" if clear_local else "retain local files"))
@@ -172,6 +173,8 @@ def main():
     parser.add_argument("mode", choices=("auto", "run", "migrate"))
     parser.add_argument("--execute", action="store_true")
     parser.add_argument("--clear-local", action="store_true")
+    parser.add_argument("--source", choices=("desktop", "downloads", "both"),
+                        help="One-shot source selection; scheduled runs use settings")
     args = parser.parse_args()
     settings = read_json(SETTINGS, {})
     remote = settings.get("remote", "stardotbmp")
@@ -201,8 +204,11 @@ def main():
             if args.execute:
                 preflight(remote)
             if args.mode != "migrate":
-                stage_desktop(args.execute)
-                if settings.get("archive_downloads", False):
+                source = args.source or ("both" if settings.get("archive_downloads", False)
+                                         else "desktop")
+                if source in ("desktop", "both"):
+                    stage_desktop(args.execute)
+                if source in ("downloads", "both"):
                     stage_downloads(args.execute)
             transfer(remote, args.execute, args.clear_local)
         except Exception as exc:

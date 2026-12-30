@@ -9,6 +9,25 @@ import archive
 
 
 class DownloadsTest(unittest.TestCase):
+    def test_manual_source_ignores_schedule_downloads_setting(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            settings = root / "settings.json"
+            settings.write_text('{"archive_downloads": false}')
+            with patch.object(archive, "SETTINGS", settings), \
+                 patch.object(archive, "LOCK", root / "archive.lock"), \
+                 patch.object(archive, "stage_desktop") as desktop, \
+                 patch.object(archive, "stage_downloads") as downloads, \
+                 patch.object(archive, "transfer"):
+                for source, expected in (("desktop", (1, 0)),
+                                         ("downloads", (0, 1)),
+                                         ("both", (1, 1))):
+                    desktop.reset_mock()
+                    downloads.reset_mock()
+                    with patch.object(archive.sys, "argv", ["archive.py", "run", "--source", source]):
+                        archive.main()
+                    self.assertEqual((desktop.call_count, downloads.call_count), expected)
+
     def test_only_settled_items_are_staged(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)

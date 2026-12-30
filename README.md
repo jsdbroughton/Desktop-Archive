@@ -54,6 +54,8 @@ hidden and tagged items, symlinks, partial downloads and any directory with
 a recently modified item. The schedule option does not constrain manual runs.
 Finder's `.DS_Store` and `.localized` metadata are ignored when checking
 whether a folder is old enough; viewing a folder must not postpone its archive.
+The same metadata is excluded from copy, verification and local cleanup so a
+Finder update during transfer cannot make verification fail.
 The helper
 copies local archive files to `stardotbmp:DesktopArchive`, checks each file
 against Drive, then removes matching local files. An error leaves the source

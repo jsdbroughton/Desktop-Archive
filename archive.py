@@ -91,11 +91,12 @@ def settled_download(path, cutoff):
     if path.is_symlink() or path.name.lower().endswith(INCOMPLETE_SUFFIXES):
         return False
     try:
+        if path.is_dir():
+            children = [child for child in path.iterdir()
+                        if child.name not in FINDER_METADATA]
+            return bool(children) and all(settled_download(child, cutoff) for child in children)
         if dt.datetime.fromtimestamp(path.stat().st_mtime, dt.timezone.utc) > cutoff:
             return False
-        if path.is_dir():
-            return all(settled_download(child, cutoff) for child in path.iterdir()
-                       if child.name not in FINDER_METADATA)
         return path.is_file()
     except OSError:
         return False
@@ -128,6 +129,8 @@ def inventory():
         return count, total
     for root, dirs, files in os.walk(ARCHIVE, followlinks=False):
         for name in files:
+            if name in FINDER_METADATA:
+                continue
             path = Path(root) / name
             count += 1
             if not path.is_symlink():
@@ -150,7 +153,10 @@ def transfer(remote, execute, clear_local):
     if not count:
         return
     dest = f"{remote}:DesktopArchive"
-    common = ["--checksum", "--links", "--immutable", "--transfers", "6"]
+    # Finder changes metadata while folders are viewed. It is not archival content.
+    filters = ["--exclude", ".DS_Store", "--exclude", "**/.DS_Store",
+               "--exclude", ".localized", "--exclude", "**/.localized"]
+    common = ["--checksum", "--links", "--immutable", "--transfers", "6", *filters]
     progress = (["--progress", "--stats", "5s"] if sys.stderr.isatty()
                 else ["--stats", "2s", "--stats-one-line",
                       "--stats-log-level", "NOTICE"])
@@ -160,12 +166,28 @@ def transfer(remote, execute, clear_local):
         return
     run("rclone", "copy", str(ARCHIVE), dest, *common, *progress)
     run("rclone", "check", str(ARCHIVE), dest,
-        "--one-way", "--links", "--checkers", "4", *progress)
+        "--one-way", "--links", "--checkers", "4", *filters, *progress)
     print("Remote filenames, sizes and hashes match the local archive.")
     if clear_local:
         run("rclone", "move", str(ARCHIVE), dest, *common,
             "--delete-empty-src-dirs", *progress)
+        prune_finder_metadata()
         print("Verified local files cleared.")
+
+
+def prune_finder_metadata():
+    """Remove only metadata left in otherwise empty staging directories."""
+    if not ARCHIVE.exists():
+        return
+    for root, _, _ in os.walk(ARCHIVE, topdown=False, followlinks=False):
+        folder = Path(root)
+        entries = list(folder.iterdir())
+        if entries and all(p.is_file() and not p.is_symlink()
+                           and p.name in FINDER_METADATA for p in entries):
+            for path in entries:
+                path.unlink()
+        if not any(folder.iterdir()):
+            folder.rmdir()
 
 
 def main():

@@ -8,6 +8,7 @@ private let settingsURL = support.appendingPathComponent("settings.json")
 private let statusURL = support.appendingPathComponent("status.json")
 private let helperURL = support.appendingPathComponent("archive.py")
 private let logURL = support.appendingPathComponent("archive.log")
+private let localArchiveURL = home.appendingPathComponent("DesktopArchive")
 private let agentURL = home.appendingPathComponent("Library/LaunchAgents/com.jonathon.desktop-archive-drive.plist")
 private let agentLabel = "com.jonathon.desktop-archive-drive"
 
@@ -82,6 +83,7 @@ final class ArchiveApp: NSObject, NSApplicationDelegate, NSTextFieldDelegate {
     private var loginSwitch: NSSwitch!
     private var saveButton: NSButton!
     private var archiveButton: NSButton!
+    private var localArchiveButton: NSButton!
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
@@ -153,8 +155,6 @@ final class ArchiveApp: NSObject, NSApplicationDelegate, NSTextFieldDelegate {
                                action: #selector(chooseArchiveSource))
         archiveButton.bezelStyle = .rounded
         archiveButton.alignment = .center
-        archiveButton.image = NSImage(systemSymbolName: "arrow.up.to.line", accessibilityDescription: nil)
-        archiveButton.imagePosition = .imageLeading
         root.addSubview(archiveButton)
         separator(205)
 
@@ -212,15 +212,24 @@ final class ArchiveApp: NSObject, NSApplicationDelegate, NSTextFieldDelegate {
         root.addSubview(loginSwitch)
         separator(425)
 
-        let logButton = button("View activity…", frame: NSRect(x: 18, y: 435, width: 143, height: 22),
+        localArchiveButton = button("Open local archive", frame: NSRect(x: 18, y: 435, width: 137, height: 22),
+                                    action: #selector(openLocalArchive))
+        localArchiveButton.isBordered = false
+        localArchiveButton.alignment = .left
+        localArchiveButton.font = NSFont.systemFont(ofSize: 12, weight: .medium)
+        localArchiveButton.toolTip = "Open ~/DesktopArchive in Finder when it exists"
+        root.addSubview(localArchiveButton)
+        let logButton = button("Activity…", frame: NSRect(x: 162, y: 435, width: 87, height: 22),
                                action: #selector(viewLog))
         logButton.isBordered = false
         logButton.alignment = .left
+        logButton.font = NSFont.systemFont(ofSize: 12, weight: .medium)
         root.addSubview(logButton)
         let quitButton = button("Quit", frame: NSRect(x: 259, y: 435, width: 55, height: 22),
                                 action: #selector(quit))
         quitButton.isBordered = false
         quitButton.alignment = .right
+        quitButton.font = NSFont.systemFont(ofSize: 12, weight: .medium)
         root.addSubview(quitButton)
 
         let controller = NSViewController()
@@ -253,15 +262,21 @@ final class ArchiveApp: NSObject, NSApplicationDelegate, NSTextFieldDelegate {
             return ("Preparing the archive", "Checking files…")
         }
         let lines = tail.split(whereSeparator: { $0 == "\n" || $0 == "\r" }).map(String.init)
-        let command = lines.last(where: { $0.hasPrefix("+ rclone ") }) ?? ""
+        let currentRun = lines.lastIndex(where: { $0.hasPrefix("Archive run started:") })
+            .map { Array(lines.suffix(from: $0 + 1)) } ?? lines
+        let command = currentRun.last(where: { $0.hasPrefix("+ rclone ") }) ?? ""
         let phase = command.contains("rclone move ") ? "Clearing verified local files" :
             (command.contains("rclone check ") ? "Verifying files on Drive" :
              (command.contains("rclone copy ") ? "Uploading to Drive" : "Checking Drive connection"))
-        let raw = lines.last(where: { $0.contains("Transferred:") }) ?? ""
-        let fields = raw.components(separatedBy: "Transferred:").last?
+        let raw = currentRun.last(where: {
+            $0.contains("Transferred:") ||
+            ($0.contains("NOTICE:") && $0.contains(" / ") && $0.contains("ETA"))
+        }) ?? ""
+        let marker = raw.contains("Transferred:") ? "Transferred:" : "NOTICE:"
+        let fields = raw.components(separatedBy: marker).last?
             .components(separatedBy: ",").map { $0.trimmingCharacters(in: .whitespaces) } ?? []
         let summary = fields.count >= 4 ? [fields[0], fields[2], fields[3]] : fields
-        let progress = fields.isEmpty ? "Preparing transfer…" :
+        let progress = fields.isEmpty || fields[0] == "0 B / 0 B" ? "Checking files…" :
             summary.filter { !$0.isEmpty && $0 != "-" && $0 != "ETA -" }.joined(separator: " · ")
         return (phase, progress)
     }
@@ -332,10 +347,13 @@ final class ArchiveApp: NSObject, NSApplicationDelegate, NSTextFieldDelegate {
         statusTitle.stringValue = running ? "Archiving to Drive…" :
             (failed ? "Needs attention" : (status?.last_success == nil ? "Ready to archive" : "Up to date"))
         let transfer = running ? transferActivity() : nil
-        statusDetail.stringValue = transfer?.phase ?? (status?.last_result ?? "No archive run yet")
-        statusDetail.toolTip = statusDetail.stringValue
+        statusDetail.stringValue = transfer?.phase ?? (failed ? "Archive stopped. Local files kept." :
+            (status?.last_result ?? "No archive run yet"))
+        statusDetail.toolTip = failed ? status?.last_result : statusDetail.stringValue
         if running {
             activity.stringValue = transfer?.progress ?? "Preparing transfer…"
+        } else if failed {
+            activity.stringValue = "Open Activity for details"
         } else if let verified = status?.last_success, let date = parseTimestamp(verified) {
             let display = DateFormatter()
             display.dateStyle = .medium
@@ -348,6 +366,9 @@ final class ArchiveApp: NSObject, NSApplicationDelegate, NSTextFieldDelegate {
         activity.toolTip = activity.stringValue
         archiveButton.title = running ? "Archiving…" : "Archive…"
         archiveButton.isEnabled = !running
+        var isDirectory: ObjCBool = false
+        localArchiveButton.isEnabled = FileManager.default.fileExists(
+            atPath: localArchiveURL.path, isDirectory: &isDirectory) && isDirectory.boolValue
         if settings.enabled {
             scheduleDetail.stringValue = status?.last_success.flatMap {
                 nextRun($0, period: settings.period_days)
@@ -537,6 +558,16 @@ final class ArchiveApp: NSObject, NSApplicationDelegate, NSTextFieldDelegate {
         } else {
             showError("No archive log yet. Run the archive first.")
         }
+    }
+
+    @objc private func openLocalArchive() {
+        var isDirectory: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: localArchiveURL.path,
+                                             isDirectory: &isDirectory), isDirectory.boolValue else {
+            refreshUI()
+            return
+        }
+        NSWorkspace.shared.open(localArchiveURL)
     }
 
     @objc private func quit() { NSApp.terminate(nil) }

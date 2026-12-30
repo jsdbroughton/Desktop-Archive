@@ -20,7 +20,7 @@ does not need to run.
    number of days (1–365) and choose **Save** to change the interval. The
    default is 7 days.
 4. Use **Archive…** to choose Desktop, Downloads, or both for this run.
-   This choice does not change the schedule. **View activity…** opens the full
+   This choice does not change the schedule. **Activity…** opens the full
    log. The popover shows the current transfer phase, amount, rate and ETA
    when available, then the last verification and next scheduled run.
    **Include Downloads in schedule** is optional and off by default. Turn it on
@@ -30,6 +30,10 @@ does not need to run.
 5. Turn on **Launch at login** if you want the menu bar app to appear when you sign
    in. macOS may ask you to approve it in **System Settings → General → Login
    Items & Extensions**. Untick it to stop launching the app at login.
+
+**Open local archive** in the bottom row opens `~/DesktopArchive` in Finder
+when files are staged there. The action is disabled when that folder does not
+exist, as it normally will not after a verified transfer clears local files.
 
 The app installs a per-user LaunchAgent that launches the app's own executable,
 which starts the bundled worker. It wakes hourly and checks whether
@@ -87,10 +91,10 @@ asks, use Finder's **Open** action and review the prompt.
 
 ## Current limits
 
-- The build and icon are validated locally. The revised Desktop permission
-  path and LaunchAgent still need an end-to-end run on this Mac.
+- The build and icon are validated locally. Desktop and Downloads runs have
+  completed with Drive verification on this Mac.
 - If macOS blocks Desktop access, use **System Settings → Privacy & Security →
   Files and Folders** to allow Desktop access for Desktop Archive Drive. Then
-  choose **Archive… → Desktop** and inspect **View activity…**. Do not grant Full Disk Access.
-- Closing the menu bar app does not disable the scheduled job. Untick **Enable
-  automatic archiving** and save the schedule to stop automatic runs.
+  choose **Archive… → Desktop** and inspect **Activity…**.
+- Closing the menu bar app does not disable the scheduled job. Turn off
+  **Archive automatically** to stop automatic runs.

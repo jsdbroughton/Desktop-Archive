@@ -222,6 +222,7 @@ def main():
             previous = read_json(STATUS, {})
             write_json(STATUS, {**previous, "last_started": started,
                                 "last_result": "Running"})
+            print(f"Archive run started: {started}", flush=True)
         try:
             if args.execute:
                 preflight(remote)

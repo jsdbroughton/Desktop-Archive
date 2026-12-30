@@ -27,6 +27,7 @@ LOCK = Path("/tmp") / f"desktop-archive-drive-{os.getuid()}.lock"
 TAG_XATTR = "com.apple.metadata:_kMDItemUserTags"
 DOWNLOAD_MIN_AGE = dt.timedelta(days=7)
 INCOMPLETE_SUFFIXES = (".crdownload", ".download", ".part", ".partial", ".tmp")
+FINDER_METADATA = {".DS_Store", ".localized"}
 
 
 def read_json(path, default):
@@ -87,13 +88,14 @@ def stage_desktop(execute):
 
 def settled_download(path, cutoff):
     """Require every item in a directory to be old enough to move safely."""
-    if path.is_symlink() or path.name.startswith(".") or path.name.lower().endswith(INCOMPLETE_SUFFIXES):
+    if path.is_symlink() or path.name.lower().endswith(INCOMPLETE_SUFFIXES):
         return False
     try:
         if dt.datetime.fromtimestamp(path.stat().st_mtime, dt.timezone.utc) > cutoff:
             return False
         if path.is_dir():
-            return all(settled_download(child, cutoff) for child in path.iterdir())
+            return all(settled_download(child, cutoff) for child in path.iterdir()
+                       if child.name not in FINDER_METADATA)
         return path.is_file()
     except OSError:
         return False
@@ -103,7 +105,8 @@ def stage_downloads(execute):
     cutoff = now() - DOWNLOAD_MIN_AGE
     destination = ARCHIVE / "Downloads" / now().astimezone().strftime("%Y %B")
     candidates = [p for p in sorted(DOWNLOADS.iterdir(), key=lambda p: p.name.lower())
-                  if settled_download(p, cutoff) and tag_status(p) == "untagged"]
+                  if not p.name.startswith(".") and settled_download(p, cutoff)
+                  and tag_status(p) == "untagged"]
     print(f"Downloads: {len(candidates)} eligible items (older than 7 days) -> {destination}")
     staged = 0
     for src in candidates:

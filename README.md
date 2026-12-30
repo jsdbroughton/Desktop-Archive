@@ -50,6 +50,8 @@ places eligible Downloads items under `~/DesktopArchive/Downloads/YYYY Month`,
 which appears at `stardotbmp:DesktopArchive/Downloads/YYYY Month`. It skips
 hidden and tagged items, symlinks, partial downloads and any directory with
 a recently modified item. Downloads remain untouched when the option is off.
+Finder's `.DS_Store` and `.localized` metadata are ignored when checking
+whether a folder is old enough; viewing a folder must not postpone its archive.
 The helper
 copies local archive files to `stardotbmp:DesktopArchive`, checks each file
 against Drive, then removes matching local files. An error leaves the source
